@@ -17,6 +17,8 @@ const websiteId = new URL('/#website', Astro.site).href;
 const fullTitle = title === siteName ? title : `${title} | ${siteName}`;
 const canonicalUrl = canonical ?? new URL(Astro.url.pathname, Astro.site).href;
 const ogImageUrl = ogImage ? new URL(ogImage, Astro.site).href : undefined;
+const gaMeasurementId = import.meta.env.PUBLIC_GA_MEASUREMENT_ID;
+const hasGoogleAnalytics = /^G-[A-Z0-9]+$/i.test(gaMeasurementId ?? '');
 
 const orgSchema = {
   '@context': 'https://schema.org',
@@ -74,6 +76,17 @@ const websiteSchema = {
       Array.isArray(jsonLd)
         ? jsonLd.map((s) => <script type="application/ld+json" set:html={JSON.stringify(s)} />)
         : <script type="application/ld+json" set:html={JSON.stringify(jsonLd)} />
+    )}
+    {hasGoogleAnalytics && (
+      <>
+        <script async src={`https://www.googletagmanager.com/gtag/js?id=${gaMeasurementId}`} />
+        <script is:inline define:vars={{ gaMeasurementId }}>
+          window.dataLayer = window.dataLayer || [];
+          function gtag() { window.dataLayer.push(arguments); }
+          gtag('js', new Date());
+          gtag('config', gaMeasurementId);
+        </script>
+      </>
     )}
     <style is:global>
       /* ============ 设计体系:卷宗/案牍编辑风格 ============
