@@ -19,6 +19,7 @@ const canonicalUrl = canonical ?? new URL(Astro.url.pathname, Astro.site).href;
 const ogImageUrl = ogImage ? new URL(ogImage, Astro.site).href : undefined;
 const gaMeasurementId = import.meta.env.PUBLIC_GA_MEASUREMENT_ID;
 const hasGoogleAnalytics = /^G-[A-Z0-9]+$/i.test(gaMeasurementId ?? '');
+const isArticlePage = /^\/(?:guides|cases|checklists)\/.+\/?$/.test(Astro.url.pathname);
 
 const orgSchema = {
   '@context': 'https://schema.org',
@@ -80,11 +81,63 @@ const websiteSchema = {
     {hasGoogleAnalytics && (
       <>
         <script async src={`https://www.googletagmanager.com/gtag/js?id=${gaMeasurementId}`} />
-        <script is:inline define:vars={{ gaMeasurementId }}>
+        <script is:inline define:vars={{ gaMeasurementId, isArticlePage, pagePath: Astro.url.pathname }}>
           window.dataLayer = window.dataLayer || [];
           function gtag() { window.dataLayer.push(arguments); }
           gtag('js', new Date());
           gtag('config', gaMeasurementId);
+
+          if (isArticlePage) {
+            const articleEventParams = () => ({
+              page_path: pagePath,
+              page_title: document.title,
+            });
+            const trackArticleEvent = (name, params = {}) => {
+              gtag('event', name, { ...articleEventParams(), ...params });
+            };
+
+            let hasReachedScroll75 = false;
+            const trackScrollDepth = () => {
+              const scrollableHeight = document.documentElement.scrollHeight - window.innerHeight;
+              if (scrollableHeight <= 0) return;
+
+              const scrollDepth = (window.scrollY / scrollableHeight) * 100;
+              if (!hasReachedScroll75 && scrollDepth >= 75) {
+                hasReachedScroll75 = true;
+                trackArticleEvent('article_scroll_75');
+              }
+            };
+            window.addEventListener('scroll', trackScrollDepth, { passive: true });
+            trackScrollDepth();
+
+            let visibleSince = document.visibilityState === 'visible' ? Date.now() : null;
+            let visibleDuration = 0;
+            let hasReadFor60Seconds = false;
+            const trackReadingTime = () => {
+              const currentDuration = visibleDuration + (visibleSince ? Date.now() - visibleSince : 0);
+              if (!hasReadFor60Seconds && currentDuration >= 60_000) {
+                hasReadFor60Seconds = true;
+                trackArticleEvent('article_read_60s');
+                window.clearInterval(readingTimer);
+              }
+            };
+            const readingTimer = window.setInterval(trackReadingTime, 5_000);
+            document.addEventListener('visibilitychange', () => {
+              if (document.visibilityState === 'visible') {
+                visibleSince = Date.now();
+              } else if (visibleSince) {
+                visibleDuration += Date.now() - visibleSince;
+                visibleSince = null;
+                trackReadingTime();
+              }
+            });
+
+            document.addEventListener('click', (event) => {
+              const target = event.target instanceof Element ? event.target.closest('a') : null;
+              if (!target || target.origin !== window.location.origin || target.pathname === window.location.pathname) return;
+              trackArticleEvent('article_internal_link_click', { link_path: target.pathname });
+            });
+          }
         </script>
       </>
     )}
