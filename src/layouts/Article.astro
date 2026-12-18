@@ -1,5 +1,6 @@
 ---
 import Base from './Base.astro';
+import { getCollection } from 'astro:content';
 import { site } from '../lib/site';
 
 interface Faq { q: string; a: string }
@@ -15,6 +16,7 @@ interface Props {
   reviewedDate?: Date;
   reviewStatus?: 'reviewed' | 'pending';
   revisions?: { date: Date; summary: string }[];
+  productType: string;
   category: string;
   heroImage?: string;
   markets: string[];
@@ -23,8 +25,31 @@ interface Props {
   sources: Source[];
 }
 
-const { title, description, tldr, pubDate, updatedDate, verifiedDate, reviewedDate, reviewStatus = 'pending', revisions = [], category, heroImage, markets, tags, faqs, sources } =
+const { title, description, tldr, pubDate, updatedDate, verifiedDate, reviewedDate, reviewStatus = 'pending', revisions = [], productType, category, heroImage, markets, tags, faqs, sources } =
   Astro.props;
+
+const categorySlug: Record<string, string> = {
+  '案例分析': 'cases',
+  '法规解读': 'guides',
+  '风险清单': 'checklists',
+};
+const currentPath = Astro.url.pathname.endsWith('/') ? Astro.url.pathname : `${Astro.url.pathname}/`;
+const relatedArticles = (await getCollection('articles', ({ data }) => !data.draft))
+  .filter((entry) => `/${categorySlug[entry.data.category]}/${entry.id}/` !== currentPath)
+  .map((entry) => {
+    const sharedTags = entry.data.tags.filter((tag) => tags.includes(tag)).length;
+    const sharedMarkets = entry.data.markets.filter((market) => markets.includes(market)).length;
+    const score =
+      (entry.data.productType === productType ? 6 : 0) +
+      sharedTags * 3 +
+      sharedMarkets +
+      (entry.data.category === category ? 1 : 0);
+    return { entry, score };
+  })
+  .filter(({ score }) => score > 1)
+  .sort((a, b) => b.score - a.score || b.entry.data.pubDate.valueOf() - a.entry.data.pubDate.valueOf())
+  .slice(0, 3)
+  .map(({ entry }) => entry);
 
 const pageUrl = new URL(Astro.url.pathname, Astro.site).href;
 const authorUrl = new URL('/about/#author', Astro.site).href;
@@ -106,6 +131,21 @@ const iso = (d: Date) => d.toISOString().slice(0, 10);
 
     <slot />
 
+    {relatedArticles.length > 0 && (
+      <section class="related-reading" aria-labelledby="related-reading-title">
+        <h2 id="related-reading-title">下一步可继续核对</h2>
+        <p>以下资料与本文涉及的产品、市场或风险点相关，可用于把法规要求、案例和发货前检查连起来看。</p>
+        <ul>
+          {relatedArticles.map((related) => (
+            <li>
+              <a href={`/${categorySlug[related.data.category]}/${related.id}/`}>{related.data.title}</a>
+              <span>{related.data.category}</span>
+            </li>
+          ))}
+        </ul>
+      </section>
+    )}
+
     {faqs.length > 0 && (
       <section class="faq">
         <h2>常见问题</h2>
@@ -134,3 +174,24 @@ const iso = (d: Date) => d.toISOString().slice(0, 10);
     <p class="article-credit">发现错误或资料更新？<a href="/about/#corrections">联系作者纠错</a>。</p>
   </article>
 </Base>
+
+<style>
+  .related-reading {
+    margin: 2.5rem 0;
+    padding: 1.1rem 1.25rem;
+    border: 1px solid var(--rule);
+    border-left: 4px solid var(--seal);
+    background: var(--card);
+  }
+  .related-reading h2 { margin-top: 0; }
+  .related-reading p { color: var(--ink-soft); }
+  .related-reading ul { margin: 0.8rem 0 0; padding-left: 1.25rem; }
+  .related-reading li { margin: 0.65rem 0; }
+  .related-reading a { font-weight: 700; }
+  .related-reading span {
+    display: inline-block;
+    margin-left: 0.45rem;
+    color: var(--muted);
+    font-size: 0.82rem;
+  }
+</style>
